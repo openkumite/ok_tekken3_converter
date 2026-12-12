@@ -311,9 +311,11 @@ fn canonical_glb(data: &[u8]) -> Result<Vec<u8>> {
 /// screens.json `under_bar.push.free_play`; 19: Tekken Tag's crossover bodies' limbs turned by the PS1's pose
 /// solver on its own skeleton (Gon's and Doctor B.'s legs), the pack itself as 18's; 20: the command lists, screens.json
 /// `hud.commands` and each fighter's sheet `names/model_NNN_commands_index.png`; 21: a looping sound's `loop` in
-/// audio/index.json). A full conversion sets it; a
+/// audio/index.json; 22: Tekken Tag's install puts Gon's and Doctor B.'s faces, portraits and plates past its own
+/// bodies' (Tiger's and Panda's kept), QUICK SELECT's `bodies` naming them; the pack itself as 21's). A full
+/// conversion sets it; a
 /// refresh keeps the one there (an older conversion stays one).
-pub const FORMAT: i64 = 21;
+pub const FORMAT: i64 = 22;
 
 /// Adds the format (when there is none) and the fingerprint, writes manifest.json; the manifest.
 pub fn write_manifest(out: &dyn Vfs, mut manifest: Map<String, Value>) -> Result<Value> {
