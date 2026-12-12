@@ -1928,8 +1928,17 @@ fn front_end(ctx: &Ctx, t3: &dyn Vfs, roster: &mut Value, bodies: [(usize, usize
     let frame = png(ttt, &format!("pictures/{}", fe["select"]["random_face"].as_str().context("no random face")?))?;
     let font = png(ttt, &format!("pictures/{}", fe["fonts"]["big"]["picture"].as_str().context("no big font")?))?;
     let rows: Vec<&str> = arr(&fe["fonts"]["big"]["rows"]).iter().filter_map(|r| r.as_str()).collect();
+    // their pictures past Tekken Tag's own lists (by its bodies: 34-38 are Tiger, Panda, Tetsujin, Alex and Angel, its
+    // costumes' bodies), QUICK SELECT's bodies of their selections naming them
+    let free = ["faces", "portraits"]
+        .map(|l| arr(&fe["select"][l]).len())
+        .into_iter()
+        .chain([arr(&fe["hud"]["plates"]).len()])
+        .max()
+        .unwrap_or(0);
     let mut made = Vec::new();
-    for (body, c, name) in bodies {
+    for (k, (body, c, name)) in bodies.into_iter().enumerate() {
+        let pic = free + k;
         let (face, portrait) = faces(&png(t3, &format!("pictures/portraits/{c:02}.png"))?, &frame);
         let files = [
             format!("crossover_face_{body}.png"),
@@ -1939,14 +1948,19 @@ fn front_end(ctx: &Ctx, t3: &dyn Vfs, roster: &mut Value, bodies: [(usize, usize
         for (f, img) in files.iter().zip([face, portrait, plate(&font, &rows, name)]) {
             crate::export_pictures::save_png(ttt, &format!("pictures/{f}"), &img)?;
         }
-        made.push((body, files));
+        made.push((body, pic, files));
     }
-    for (body, [face, portrait, plate]) in made {
+    for (body, pic, [face, portrait, plate]) in made {
         for (list, v) in [("faces", json!(face)), ("portraits", json!(portrait))] {
-            set(&mut fe["select"][list], body, v)?;
+            set(&mut fe["select"][list], pic, v)?;
         }
-        set(&mut fe["hud"]["plates"], body, json!({"picture": plate, "x": 30, "streak": 0}))?;
+        set(&mut fe["hud"]["plates"], pic, json!({"picture": plate, "x": 30, "streak": 0}))?;
         push(&mut fe["select"]["selectable"], json!(body))?;
+        if fe["select"]["quick"]["names"]["bodies"].is_array() {
+            for k in 0..8 {
+                set(&mut fe["select"]["quick"]["names"]["bodies"], body * 8 + k, json!(pic))?;
+            }
+        }
     }
     // QUICK SELECT's names (by body x 8 + costume), in capitals as Tekken Tag's
     if fe["select"]["quick"]["names"]["texts"].is_array() {
@@ -1959,7 +1973,7 @@ fn front_end(ctx: &Ctx, t3: &dyn Vfs, roster: &mut Value, bodies: [(usize, usize
     Ok(())
 }
 
-/// Entry `k` of a list (the lists are by body: Tekken Tag's own run past its 34, unused).
+/// Entry `k` of a list, the list grown with nulls to it.
 fn set(list: &mut Value, k: usize, v: Value) -> Result<()> {
     let l = list.as_array_mut().context("not a list")?;
     while l.len() <= k {
@@ -2121,6 +2135,19 @@ mod tests {
             assert!(tags > 3 && set["moves"][enter]["anim"] != "motion_261", "{tags} {}", set["moves"][enter]);
             let names = &select["quick"]["names"]["texts"];
             assert!(names[34 * 8] == "GON" && names[35 * 8 + 7] == "DOCTOR B.", "{names}");
+            // their pictures past Tekken Tag's own (Tiger's and Panda's, bodies 34 and 35, kept), named by QUICK
+            // SELECT's bodies
+            let (own, bodies) = (read(&ttt, "gamedata/roster.json")?, &select["quick"]["names"]["bodies"]);
+            let pic = n(&bodies[34 * 8]).context("no body for Gon")?;
+            assert!(
+                pic >= 39
+                    && bodies[35 * 8 + 7] == json!(pic + 1)
+                    && select["faces"][pic] == "crossover_face_34.png"
+                    && roster["front_end"]["hud"]["plates"][pic + 1]["picture"] == "crossover_plate_35.png"
+                    && (34..39).all(|b| select["faces"][b] == own["front_end"]["select"]["faces"][b]
+                        && roster["front_end"]["hud"]["plates"][b] == own["front_end"]["hud"]["plates"][b]),
+                "{bodies}"
+            );
             let mut files = Vec::new();
             for dir in ["characters", "gamedata", "gamedata/movesets", "pictures", "audio"] {
                 for e in top.list(dir)?.into_iter().filter(|e| !e.is_dir) {
