@@ -11,34 +11,12 @@ pub type M4 = [[f64; 4]; 4];
 
 pub const I3: M3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
-pub use ok_converter_common::np::{inv4, svd};
-
-/// `op(A) @ op(B)`: op(A) is m x k, op(B) k x n; both packed row-major as stored (before the transpose).
-pub fn gemm(a: &[f64], ta: bool, b: &[f64], tb: bool, m: usize, n: usize, k: usize) -> Vec<f64> {
-    let mut c = vec![0.0; m * n];
-    if m * n == 0 || a.len() < m * k || b.len() < k * n {
-        return c;
-    }
-    for i in 0..m {
-        for j in 0..n {
-            c[i * n + j] = (0..k).fold(0.0, |s, l| {
-                let x = if ta { a[l * m + i] } else { a[i * k + l] };
-                let y = if tb { b[j * k + l] } else { b[l * n + j] };
-                ok_converter_common::np::fma(x, y, s)
-            });
-        }
-    }
-    c
-}
-
-fn flat(a: &M3) -> [f64; 9] {
-    [a[0][0], a[0][1], a[0][2], a[1][0], a[1][1], a[1][2], a[2][0], a[2][1], a[2][2]]
-}
+pub use ok_converter_common::np::{gemm, inv4, svd};
 
 /// `op(a) @ op(b)` of 3 x 3 matrices
 pub fn mm(a: &M3, ta: bool, b: &M3, tb: bool) -> M3 {
-    let c = gemm(&flat(a), ta, &flat(b), tb, 3, 3, 3);
-    [[c[0], c[1], c[2]], [c[3], c[4], c[5]], [c[6], c[7], c[8]]]
+    let turned = |m: &M3, t: bool| if t { [0, 1, 2].map(|i| [m[0][i], m[1][i], m[2][i]]) } else { *m };
+    ok_converter_common::np::mm3(&turned(a, ta), &turned(b, tb))
 }
 
 /// `op(a) @ v`

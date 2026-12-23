@@ -350,7 +350,9 @@ pub fn place_secondary_sections(verts: &[Vert], extras: &mut Extras, rest: &Rest
 }
 
 fn to_gl(r: &M3, t: &V3) -> Tr {
-    (mm(&mm(&C, false, r, false), false, &C, false), np::scale(SCALE, &mv(&C, false, t)))
+    // (C @ r @ C: C only turns signs; + 0.0 as a sum from 0 has no -0)
+    let turned = std::array::from_fn(|i| std::array::from_fn(|j| r[i][j] * (C[i][i] * C[j][j]) + 0.0));
+    (turned, np::scale(SCALE, &mv(&C, false, t)))
 }
 
 fn local(wp: &Tr, wc: &Tr) -> Tr {
@@ -846,4 +848,17 @@ pub fn run(
     let mut entries: Vec<Value> = index.into_values().collect();
     entries.sort_by_key(|e| (e["name"].as_str().unwrap_or("").to_string(), e["id"].as_i64().unwrap_or(0)));
     ctx.out.write(&ipath, pyjson::indent1(&Value::Array(entries)).as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn to_gl_is_the_product() {
+        let r = [[0.25, -0.0, 0.0], [-1.5, 3.0e-9, -7.0], [0.0, 1.0, -0.1]];
+        let want = mm(&mm(&C, false, &r, false), false, &C, false);
+        let bits = |m: &M3| m.map(|r| r.map(f64::to_bits));
+        assert_eq!(bits(&to_gl(&r, &[0.0; 3]).0), bits(&want));
+    }
 }
