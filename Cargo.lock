@@ -618,7 +618,7 @@ dependencies = [
 [[package]]
 name = "ok_converter_common"
 version = "0.3.0"
-source = "git+https://github.com/openkumite/ok_converter_common?branch=main#1efedb1c4aec62485b3936afbebb7230f862b5bb"
+source = "git+https://github.com/openkumite/ok_converter_common?branch=main#cc19c359461c9eb16e184420af8bfdf9e65a637e"
 dependencies = [
  "anyhow",
  "chd",
