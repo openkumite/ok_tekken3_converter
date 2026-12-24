@@ -27,7 +27,7 @@ t3_convert MODULE ARGS...                  # one module by hand (t3_convert list
 
 | `--only` name | Module (`src/`) | Writes |
 |---|---|---|
-| characters | `export_gltf` | `characters/model_NNN.glb`: skinned glTF, every animation at 60 fps (own and shared moves), the embu's; each animation's extras `channels`: every frame's 49 channels as the PS1 decodes them (0x80038B4C), the skin's extras `slots`: the 18 joint slots' places on their parents (P+0xF74, format 12) |
+| characters | `export_gltf` | `characters/model_NNN.glb`: skinned glTF, every animation at 60 fps (own and shared moves), the embu's; each animation's extras `channels`: every frame's 49 channels as the PS1 decodes them (0x80038B4C), the skin's extras `slots`: the 18 joint slots' places on their parents (P+0xF74, format 12), and `springs`: the hair's, tails' and skirts' links to swing live (0x80037CBC, format 23) |
 | stages | `export_stages` | `stages/stage_NN.glb`: arenas, Tekken Force and Ball stages, sky, walls |
 | pictures | `export_pictures` | `pictures/`: the 2D art as PNG, index maps and palettes; `names/model_NNN_commands_index.png`: each fighter's command list sheet (letters and words in 1-bit planes, format 20) |
 | media | `export_media` | `audio/` (WAV sounds, FLAC music; a looping sound's `loop`, format 21), `video/` (Motion-JPEG AVI + FLAC soundtrack) |
