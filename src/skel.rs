@@ -11,6 +11,7 @@
 use crate::np::{self, I3, M3, V3, add, mm, mv, sub};
 use crate::skin::Vert;
 use anyhow::{Context, Result};
+use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap};
 use std::f64::consts::PI;
 
@@ -595,6 +596,11 @@ fn spring_clamp(c: i64) -> Option<(f64, f64)> {
     }
 }
 
+/// The links that swing up and down only.
+fn no_yaw(c: i64, s: usize) -> bool {
+    [(14, 0), (27, 2), (38, 3)].contains(&(c, s)) || (c == 15 && (s == 1 || s == 2))
+}
+
 /// 4096 units per turn
 pub fn ratan2(y: f64, x: f64) -> f64 {
     libm::atan2(y, x) * 4096.0 / (2.0 * PI)
@@ -740,6 +746,48 @@ impl Springs {
         Springs { char, links, prev: vec![None; sk.rows.len()] }
     }
 
+    /// The links for the engine to swing live (the skin's extras `springs`), as [`Springs::step`] does with each
+    /// character's exceptions as facts of its links: `node` its joint, `turn` its neutral turn on its parent (rows, the
+    /// PS1's axes), and where it swings its parameters: `signs` the turn signs, `limit_order` a
+    /// thigh's (`thigh` its joint, `point` on it), `behind` the signs (the thigh's, the link's) with the thigh behind
+    /// it, `knees` the joints a dress's panel hangs between, `no_yaw`, `min_pitch` and `clamp` (65536 a turn).
+    pub fn export(&self, joint: impl Fn(usize) -> Option<usize>) -> Result<Vec<Value>> {
+        let c = self.char;
+        let slot = |s: usize| OFFSET_ROW.get(s).and_then(|&r| joint(r)).context("a spring's slot is not a joint");
+        let mut out = Vec::new();
+        for (s, r, p, turn) in &self.links {
+            let s = *s;
+            let mut link = json!({"node": joint(*r).context("a spring is not a joint")?, "turn": turn});
+            if let Some(p) = p.as_ref().filter(|_| !((c == 32 || c == 33) && s < 2)) {
+                let mut w = json!({
+                    "lag": p.w_lag, "gravity": p.w_grav, "length": p.len, "pull": p.grav, "signs": py_get(&p.signs, p.typ)?,
+                });
+                if p.collide {
+                    w["thigh"] = json!(slot(usize::try_from(p.coll_slot)?)?);
+                    w["point"] = json!(p.coll_point);
+                    w["limit_order"] = json!(py_get(&p.signs, p.coll_cmp)?);
+                    if c == 38 {
+                        w["behind"] = json!([py_get(&p.signs, 8)?, py_get(&p.signs, 2)?]);
+                    }
+                } else if (c == 36 || c == 41) && s == 0 {
+                    w["knees"] = json!([slot(13)?, slot(16)?]);
+                }
+                if no_yaw(c, s) {
+                    w["no_yaw"] = json!(true);
+                }
+                if c == 38 && s == 0 {
+                    w["min_pitch"] = json!(2048);
+                }
+                if let Some((hi, _)) = spring_clamp(c) {
+                    w["clamp"] = json!(hi);
+                }
+                link["swing"] = w;
+            }
+            out.push(link);
+        }
+        Ok(out)
+    }
+
     fn angles(v: &V3, e: &[i64; 6]) -> (f64, f64) {
         let yaw = ratan2(e[0] as f64 * v[2], e[1] as f64 * v[0]) * e[4] as f64;
         let pitch = ratan2(e[2] as f64 * v[1], e[3] as f64 * hypot(v[0], v[2])) * e[5] as f64;
@@ -816,7 +864,7 @@ impl Springs {
                 }
             }
             (yaw, pitch) = (yaw * 16.0, pitch * 16.0); // -> 65536 units per turn
-            if [(14, 0), (27, 2), (38, 3)].contains(&(c, s)) || (c == 15 && (s == 1 || s == 2)) {
+            if no_yaw(c, s) {
                 yaw = 0.0;
             }
             if c == 38 && s == 0 && pitch < 2048.0 {

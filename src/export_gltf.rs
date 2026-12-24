@@ -548,9 +548,14 @@ pub fn convert(
         .map(|&r| sk.t.get(r).map(|t| t.map(|v| v as i64)))
         .collect::<Option<Vec<_>>>()
         .context("a slot's row is missing")?;
+    let mut extras = json!({"slots": slots});
+    let live = Springs::new(&sk, springs, (mid as i64 - 71).div_euclid(4)).export(|r| joint_of.get(&r).copied())?;
+    if !live.is_empty() {
+        extras["springs"] = Value::Array(live);
+    }
     g.j.insert(
         "skins".into(),
-        json!([{"joints": joints, "skeleton": root, "inverseBindMatrices": ibm_acc, "extras": {"slots": slots}}]),
+        json!([{"joints": joints, "skeleton": root, "inverseBindMatrices": ibm_acc, "extras": extras}]),
     );
     let mesh_node = nodes.len();
     nodes.push(json!({"name": "mesh", "mesh": 0, "skin": 0}));
