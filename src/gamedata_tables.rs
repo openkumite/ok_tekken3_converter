@@ -2346,8 +2346,10 @@ fn practice(exe: &Exe, rec: &[Vec<u8>]) -> Result<Value> {
     kinds.sort();
     let kinds: Map<String, Value> = kinds.into_iter().map(|(k, m)| (format!("0x{m:X}"), json!(k))).collect();
     let (page, bpp) = tpage_xy(imm(&r6, 0x800B7098)?);
+    let combos = practice_combos(&r6)?;
     Ok(json!({
         "overlay": "record 6 at 0x800B0548",
+        "combos": combos,
         "box": {"border_rgb": rgb(nth(&ms, 1)?[2]), "panel_rgb": rgb(nth(&ms, 0)?[2]),
                 "mode_select": {"border": rect(nth(&ms, 1)?), "panel": rect(nth(&ms, 0)?)},
                 "sub": {"border": rect(nth(&sub, 1)?), "panel": rect(nth(&sub, 0)?)}},
@@ -2421,6 +2423,59 @@ fn practice(exe: &Exe, rec: &[Vec<u8>]) -> Result<Value> {
                             "burst": {"u": burst[5] & 0xFF, "v": (burst[5] >> 8) & 0xFF, "w": burst[4] & 0xFFFF,
                                       "h": burst[4] >> 16, "clut": clut_xy((burst[5] >> 16) & 0xFFFF),
                                       "special_clut": clut_xy((special[5] >> 16) & 0xFFFF)}}},
+    }))
+}
+
+/// COMBO TRAINING's combos by move set (the player's +0x16; 0x800B25F8: {entries, count}; an entry {inputs, moves,
+/// s16 inputs, s16 moves}): each input {buttons, direction, frames} as facing right (the pad's bits over 4 and over 12:
+/// triangle, circle, cross, square; up, forward, down, back), without the blank first one (0 frames). How they are
+/// shown (0x800B7648): the keys' row, a direction's texels by its bits (0x800B09F4: uv, flips 1 x and 2 y), its CLUTs
+/// to come and played, a key's CLUT base and its ring's two; the hints (0x800B6248).
+fn practice_combos(r6: &Exe) -> Result<Value> {
+    const TABLE: i64 = 0x800B25F8;
+    const MOVE_SETS: i64 = 20;
+    let mut by_set = Map::new();
+    for set in 0..MOVE_SETS {
+        let entries = r6.u32(TABLE + 8 * set)?;
+        let count = r6.u32(TABLE + 8 * set + 4)?;
+        let combos: Vec<Value> = (0..count)
+            .map(|k| {
+                let entry = entries + 12 * k;
+                let inputs = r6.u32(entry)?;
+                let list: Vec<Value> = r6
+                    .u32s(inputs, r6.s16(entry + 8)? as usize)?
+                    .iter()
+                    .map(|w| [w & 0xFF, w >> 8 & 0xFF, w >> 16 & 0x7FFF])
+                    .filter(|i| i[2] > 0)
+                    .map(|i| json!(i))
+                    .collect();
+                Ok(json!(list))
+            })
+            .collect::<Result<_>>()?;
+        if !combos.is_empty() {
+            by_set.insert(set.to_string(), json!(combos));
+        }
+    }
+    let i = |a: i64| imm(r6, a);
+    let directions: Vec<Value> = (0..9)
+        .map(|k| {
+            let (uv, flips) = (r6.u16(0x800B09F4 + 4 * k)?, r6.u16(0x800B09F6 + 4 * k)?);
+            Ok(json!([uv & 0xFF, uv >> 8, flips & 1, flips >> 1 & 1]))
+        })
+        .collect::<Result<_>>()?;
+    let clut = |a: i64| -> Result<Value> { Ok(json!(clut_xy(r6.u16(a)?))) };
+    let hint = |a: i64, colour: i64| json!({"text": strip_fmt(&r6.cstr_n(a, 40), "chv"), "colour": colour});
+    Ok(json!({
+        "routine": "0x800B7648", "by_moveset": by_set,
+        "keys": {"x": i(0x800B7880)?, "dx": i(0x800B78BC)?, "y": i(0x800B78B4)?, "most": i(0x800B7834)?,
+                 "page": tpage_xy(i(0x800B6CEC)?).0,
+                 // (0x800B6DCC...: none, up, up-forward, forward, down-forward, down, down-back, back, up-back)
+                 "directions": directions, "w": i(0x800B6EFC)?, "h": r6.u16(0x800B6F04)?,
+                 "direction_cluts": [clut(0x800B6EB8)?, clut(0x800B6EC4)?],
+                 "key": {"w": i(0x800B6C7C)?, "h": r6.u16(0x800B6C78)?, "u": 0, "ring_u": 20, "v": 0xE0,
+                         "clut": clut_xy(0x7F30), "ring_cluts": [clut_xy(0x7FB0), clut_xy(0x7FB1)]}},
+        "blink": i(0x800B3834)?,
+        "play": hint(0x800B08A8, i(0x800B63A8)?), "playing": hint(0x800B08F8, i(0x800B6350)?),
     }))
 }
 
@@ -3286,6 +3341,16 @@ mod tests {
         assert_eq!(f["constants"]["ai_level"]["by_stage"], json!([0, 3, 4, 5, 5]));
         assert_eq!(f["constants"]["final"]["health"], 250);
         assert_eq!(f["constants"]["countdown"]["codes"], json!([0x8694, 0x8693, 0x8652, 0x8711, 0x86D0]));
+        // (Paul's first combo starts down, down-forward, forward, right punch)
+        let combos = practice_combos(&overlay(rec, 6, 0x800B0548)?)?;
+        assert_eq!(combos["by_moveset"]["0"][0][3], json!([8, 0, 3]));
+        let counts: Vec<usize> = combos["by_moveset"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(_, c)| c.as_array().map_or(0, Vec::len))
+            .collect();
+        assert_eq!((counts.len(), counts.iter().sum::<usize>()), (15, 63));
         let s = sound(&exe)?;
         assert_eq!(s["impact_rules"]["arms"], json!({"light": [0x7041, 0x7064], "tiers": [0x7042, 0x7043, 0x7044]}));
         assert_eq!(s["announcer"]["continue"]["count"], 4);
